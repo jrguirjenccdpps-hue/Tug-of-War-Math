@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tug of War Math Game</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { font-family: Arial; background:#eaf6ff; text-align:center; margin:0; padding:10px; }
+.hidden { display:none; }
+button, select, input { font-size:18px; padding:10px; margin:5px; }
+#gameArea { margin-top:20px; }
+#ropeContainer { width:100%; height:100px; position:relative; margin:20px 0; }
+#rope { width:120px; height:12px; background:brown; border-radius:6px; position:absolute; left:50%; bottom:30px; transform:translateX(-50%); transition:left 0.4s; }
+.wiggle { animation: wiggle 0.6s; }
+@keyframes wiggle { 0% { transform: translateX(-50%) translateX(0); } 50% { transform: translateX(-50%) translateX(5px); } 100% { transform: translateX(-50%) translateX(0); } }
+#playerChar, #computerChar { position:absolute; bottom:0; font-size:32px; }
+#playerChar { left:10%; }
+#computerChar { right:10%; }
+.jump { animation: jump 0.6s; }
+@keyframes jump { 0% { transform: translateY(0); } 50% { transform: translateY(-20px); } 100% { transform: translateY(0); } }
+#timer { font-size:22px; color:red; }
+#parentDashboard { position:fixed; inset:0; background:white; z-index:200; padding:20px; overflow:auto; }
+#leaderboard { margin-top:10px; font-size:18px; color:#333; }
+</style>
+</head>
+<body>
+
+<h1>🪢 Tug of War Math</h1>
+
+<input id="playerName" placeholder="Enter your name">
+
+<select id="difficulty">
+  <option value="easy">Easy</option>
+  <option value="normal">Normal</option>
+  <option value="hard">Hard</option>
+  <option value="god">God Mode</option>
+</select>
+
+<select id="category">
+  <option value="add">Addition</option>
+  <option value="sub">Subtraction</option>
+  <option value="mul">Multiplication</option>
+  <option value="div">Division</option>
+  <option value="mix">Mixed</option>
+</select>
+
+<br>
+<button id="startBtn">START GAME</button>
+<button onclick="toggleMusic()">🎵 Music</button>
+<button onclick="resetGame()">🔄 Reset</button>
+
+<div id="gameArea">
+  <h2 id="question">Press START</h2>
+  <div id="timer"></div>
+  <input id="answer" type="number" inputmode="numeric" pattern="[0-9]*" disabled>
+  <button onclick="submitAnswer()">Submit</button>
+  <div id="ropeContainer">
+    <div id="playerChar">🧑</div>
+    <div id="rope" class="wiggle"></div>
+    <div id="computerChar">🤖</div>
+  </div>
+  <h3 id="status"></h3>
+  <h3 id="scoreDisplay">Player: 0 | Computer: 0</h3>
+  <h3>🏆 Leaderboard</h3>
+  <div id="leaderboard"></div>
+</div>
+
+<div id="parentDashboard" class="hidden">
+  <h2>👨‍👩‍👧 Parent Dashboard</h2>
+  <p id="pdGames"></p>
+  <p id="pdWins"></p>
+  <p id="pdAccuracy"></p>
+  <p id="pdTime"></p>
+  <p id="pdHigh"></p>
+  <button onclick="resetStats()">Reset Stats</button>
+  <button onclick="closeDashboard()">Close</button>
+</div>
+
+<script>
+/* ---------- STATE ---------- */
+let gameStarted=false, correctAnswer=0, ropePos=50, timer, timeLeft=5, computerTimer;
+let maxNumber=10;
+let player={name:"", score:0};
+let computerScore=0;
+let difficultyOrder=["easy","normal","hard","god"];
+let stats=JSON.parse(localStorage.getItem("stats"))||{games:0,wins:0,correct:0,wrong:0,time:0,high:0};
+let leaderboard=JSON.parse(localStorage.getItem("leaderboard"))||{};
+let sessionStart;
+let bgMusic=new Audio(); bgMusic.loop=true; bgMusic.volume=0.3; let musicOn=false;
+
+/* ---------- START BUTTON ---------- */
+document.getElementById("startBtn").onclick = () => {
+  const name=document.getElementById("playerName").value.trim();
+  if(!name) return alert("Enter your name");
+  player.name=name;
+  document.getElementById("startBtn").style.display="none";
+  document.getElementById("rope").classList.remove("wiggle");
+  beginGame();
+};
+
+/* ---------- BEGIN GAME ---------- */
+function beginGame(){
+  gameStarted=true; sessionStart=Date.now();
+  player.score=0; computerScore=0; updateScore();
+  document.getElementById("answer").disabled=false;
+  document.getElementById("answer").focus();
+  moveRope(0);
+  nextQuestion();
+  showLeaderboard();
+}
+
+/* ---------- QUESTIONS ---------- */
+function nextQuestion(){
+  resetTimer();
+  generateQuestion();
+  if(computerTimer) clearTimeout(computerTimer);
+  computerTimer = setTimeout(() => {
+    if(gameStarted) computerAnswer();
+  }, getTimeLimit()*1000);
+}
+
+function generateQuestion(){
+  let cat=document.getElementById("category").value;
+  if(cat==="mix") cat=["add","sub","mul","div"][Math.floor(Math.random()*4)];
+  let a,b,q;
+  switch(cat){
+    case "add": a=r();b=r(); correctAnswer=a+b; q=`${a}+${b}`; break;
+    case "sub": a=r();b=r(); if(b>a)[a,b]=[b,a]; correctAnswer=a-b; q=`${a}-${b}`; break;
+    case "mul": a=rs();b=rs(); correctAnswer=a*b; q=`${a}×${b}`; break;
+    case "div": b=rs(); correctAnswer=rs(); a=b*correctAnswer; q=`${a}÷${b}`; break;
+  }
+  document.getElementById("question").innerText=q;
+}
+function r(){return Math.floor(Math.random()*maxNumber)+1;}
+function rs(){return Math.floor(Math.random()*10)+1;}
+
+/* ---------- ANSWERS ---------- */
+function submitAnswer(){
+  if(!gameStarted) return;
+  clearInterval(timer);
+  if(computerTimer) clearTimeout(computerTimer);
+  const ans=+document.getElementById("answer").value;
+  document.getElementById("answer").value="";
+  if(ans===correctAnswer){ 
+    player.score++; 
+    moveRope(-5, "player"); 
+    status.innerText="✅ Correct!"; 
+    stats.correct++; 
+  } else { 
+    computerScore++; 
+    moveRope(5, "computer"); 
+    status.innerText="❌ Wrong! Computer scored!"; 
+    stats.wrong++; 
+  }
+  updateScore();
+  checkWinner();
+}
+
+function computerAnswer(){
+  if(!gameStarted) return;
+  computerScore++; 
+  moveRope(5, "computer"); 
+  status.innerText="💻 Computer scored!";
+  updateScore();
+  checkWinner();
+}
+
+/* ---------- ENTER KEY SUBMISSION ---------- */
+document.getElementById("answer").addEventListener("keydown", function(e) {
+  if(e.key==="Enter") submitAnswer();
+});
+
+/* ---------- CHECK WINNER ---------- */
+function checkWinner(){
+  if(player.score>=3){
+    recordLeaderboard();
+    let currDiff=document.getElementById("difficulty").value;
+    let currIndex=difficultyOrder.indexOf(currDiff);
+    if(currIndex<difficultyOrder.length-1){
+      document.getElementById("difficulty").value=difficultyOrder[currIndex+1];
+      alert(`You won! Difficulty increased to ${difficultyOrder[currIndex+1]}`);
+    } else{
+      alert(`🎉 YOU BEAT GOD MODE! Final Victory!`);
+    }
+    recordStats(true);
+    beginGame();
+  } else if(computerScore>=3){
+    recordLeaderboard();
+    alert("😢 Computer won! Game Over. Your correct answers are saved in the leaderboard.");
+    document.getElementById("answer").disabled = true;
+    gameStarted=false;
+    updateScore();
+  } else{
+    nextQuestion();
+  }
+}
+
+/* ---------- SCORE DISPLAY ---------- */
+function updateScore(){
+  document.getElementById("scoreDisplay").innerText=`Player: ${player.score} | Computer: ${computerScore}`;
+}
+
+/* ---------- TIMER PER MODE ---------- */
+function getTimeLimit() {
+  const mode = document.getElementById("difficulty").value;
+  switch(mode) {
+    case "easy": return 10;
+    case "normal": return 7;
+    case "hard": return 5;
+    case "god": return 3;
+    default: return 5;
+  }
+}
+
+function resetTimer(){
+  clearInterval(timer); timeLeft=getTimeLimit(); timerDisplay();
+  timer=setInterval(()=>{
+    timeLeft--; timerDisplay();
+    if(timeLeft<=0){ clearInterval(timer); if(gameStarted) computerAnswer(); }
+  },1000);
+}
+function timerDisplay(){ document.getElementById("timer").innerText="⏱ "+timeLeft; }
+
+/* ---------- ROPE & CHARACTER ANIMATION ---------- */
+function moveRope(delta, scorer="player"){
+  ropePos+=delta;
+  if(ropePos<0) ropePos=0;
+  if(ropePos>100) ropePos=100;
+  const ropeEl=document.getElementById("rope");
+  ropeEl.style.left=ropePos+"%";
+
+  // Rope wiggle
+  ropeEl.classList.remove("wiggle");
+  void ropeEl.offsetWidth;
+  ropeEl.classList.add("wiggle");
+
+  // Character jump
+  if(scorer==="player") jumpChar("playerChar");
+  else jumpChar("computerChar");
+}
+function jumpChar(id){
+  const el=document.getElementById(id);
+  el.classList.remove("jump");
+  void el.offsetWidth;
+  el.classList.add("jump");
+}
+
+/* ---------- RESET ---------- */
+function resetGame(){ location.reload(); }
+
+/* ---------- MUSIC ---------- */
+function toggleMusic(){ musicOn=!musicOn; if(musicOn) bgMusic.play(); else bgMusic.pause(); }
+
+/* ---------- STATS ---------- */
+function recordStats(playerWon){
+  stats.games++; if(playerWon) stats.wins++; stats.high=Math.max(stats.high,player.score);
+  localStorage.setItem("stats",JSON.stringify(stats));
+}
+
+/* ---------- LEADERBOARD ---------- */
+function recordLeaderboard(){
+  if(!player.name) return;
+  if(!leaderboard[player.name]) leaderboard[player.name]=0;
+  leaderboard[player.name]+=player.score; 
+  localStorage.setItem("leaderboard", JSON.stringify(leaderboard));
+  showLeaderboard();
+}
+function showLeaderboard(){
+  const lbDiv=document.getElementById("leaderboard");
+  let html="";
+  for(const name in leaderboard){
+    html+=`${name}: ${leaderboard[name]} ✅<br>`;
+  }
+  lbDiv.innerHTML=html;
+}
+
+/* ---------- PARENT DASHBOARD ---------- */
+let pTimer;
+document.addEventListener("keydown",e=>{ if(e.key==="p") pTimer=setTimeout(openDashboard,2000); });
+document.addEventListener("keyup",e=>{ if(e.key==="p") clearTimeout(pTimer); });
+
+function openDashboard(){
+  document.getElementById("parentDashboard").classList.remove("hidden");
+  document.getElementById("pdGames").innerText="Games: "+stats.games;
+  document.getElementById("pdWins").innerText="Wins: "+stats.wins;
+  let acc=stats.correct+stats.wrong?Math.round(stats.correct/(stats.correct+stats.wrong)*100):0;
+  document.getElementById("pdAccuracy").innerText="Accuracy: "+acc+"%";
+  document.getElementById("pdTime").innerText="Play Time: "+Math.round(stats.time/60)+" mins";
+  document.getElementById("pdHigh").innerText="High Score: "+stats.high;
+}
+function closeDashboard(){ document.getElementById("parentDashboard").classList.add("hidden"); }
+function resetStats(){ localStorage.removeItem("stats"); localStorage.removeItem("leaderboard"); location.reload(); }
+</script>
+
+</body>
+</html>
